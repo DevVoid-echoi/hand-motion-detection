@@ -3,7 +3,9 @@ predict.py - Real-time prediction từ webcam
 Dùng MediaPipe Tasks API (v1.0+) detect tay → crop → CNN predict → trả về gesture + confidence
 """
 import os
+import sys
 import time
+import unicodedata
 import cv2
 import torch
 import numpy as np
@@ -273,6 +275,14 @@ def run_prediction_demo():
     predictor.close()
 
 
+def _to_ascii_overlay(text):
+    """Chuyển chuỗi Unicode/emoji sang ASCII để cv2.putText không bị lỗi '???'."""
+    text = text.replace("→", "->").replace("đ", "d").replace("Đ", "D")
+    normalized = unicodedata.normalize("NFKD", text)
+    ascii_text = "".join(ch for ch in normalized if ord(ch) < 128)
+    return " ".join(ascii_text.split())
+
+
 def run_realtime_controller():
     """Chạy chế độ điều khiển máy tính thực tế."""
     from gesture_controller import GestureController
@@ -301,8 +311,9 @@ def run_realtime_controller():
         if gesture:
             if action_result:
                 print(f"  → {gesture} ({confidence:.0%}) | Action: {action_result}")
-                # Hiện action trên màn hình
-                cv2.putText(annotated, action_result, (10, 80),
+                # Hiện action trên màn hình (chuyển sang ASCII cho cv2.putText)
+                overlay_text = _to_ascii_overlay(action_result)
+                cv2.putText(annotated, overlay_text, (10, 80),
                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 0, 255), 2)
 
         cv2.imshow("Hand Gesture Controller", annotated)
@@ -315,5 +326,7 @@ def run_realtime_controller():
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     # Demo
     run_prediction_demo()

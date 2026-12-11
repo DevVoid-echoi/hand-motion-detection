@@ -3,6 +3,7 @@ collect_data.py - Thu thập dữ liệu cử chỉ tay từ webcam
 Dùng MediaPipe Tasks API (v1.0+) để detect tay, crop vùng tay, lưu ảnh vào thư mục theo label.
 """
 import os
+import sys
 import cv2
 import time
 import numpy as np
@@ -268,5 +269,7 @@ def _draw_landmarks_on_frame(frame, landmarks):
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     collect_gesture_data()
 

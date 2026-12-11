@@ -5,12 +5,22 @@ import sys
 import os
 
 class RedirectText:
-    def __init__(self, text_ctrl):
+    def __init__(self, root, text_ctrl):
+        self.root = root
         self.output = text_ctrl
 
     def write(self, string):
-        self.output.insert(tk.END, string)
-        self.output.see(tk.END)
+        def _append():
+            try:
+                self.output.insert(tk.END, string)
+                self.output.see(tk.END)
+            except tk.TclError:
+                pass
+
+        try:
+            self.root.after(0, _append)
+        except tk.TclError:
+            pass
 
     def flush(self):
         pass
@@ -79,7 +89,7 @@ class HandGestureApp:
         self.console.pack(fill=tk.BOTH, expand=True)
         
         # Redirect stdout and stderr
-        redir = RedirectText(self.console)
+        redir = RedirectText(self.root, self.console)
         sys.stdout = redir
         sys.stderr = redir
         
@@ -94,13 +104,26 @@ class HandGestureApp:
         print("  [Q] = Thoát")
         print("")
         
+    def _set_buttons_state(self, state):
+        """Cập nhật trạng thái nút bấm an toàn trên main thread."""
+        def _update():
+            try:
+                self.btn_collect.config(state=state)
+                self.btn_train.config(state=state)
+                self.btn_run.config(state=state)
+            except tk.TclError:
+                pass
+
+        try:
+            self.root.after(0, _update)
+        except tk.TclError:
+            pass
+
     def _run_script_in_thread(self, target_func, script_name):
         """Chạy hàm trong thread để không block GUI."""
         def task():
             print(f"[{script_name}] Bắt đầu thực thi...")
-            self.btn_collect.config(state=tk.DISABLED)
-            self.btn_train.config(state=tk.DISABLED)
-            self.btn_run.config(state=tk.DISABLED)
+            self._set_buttons_state(tk.DISABLED)
             
             try:
                 target_func()
@@ -108,9 +131,7 @@ class HandGestureApp:
                 print(f"[LỖI] {e}")
             finally:
                 print(f"[{script_name}] Đã hoàn tất hoặc bị đóng.\n")
-                self.btn_collect.config(state=tk.NORMAL)
-                self.btn_train.config(state=tk.NORMAL)
-                self.btn_run.config(state=tk.NORMAL)
+                self._set_buttons_state(tk.NORMAL)
 
         threading.Thread(target=task, daemon=True).start()
 

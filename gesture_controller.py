@@ -5,8 +5,8 @@ import time
 import pyautogui
 from config import COOLDOWN_SECONDS
 
-# Tắt failsafe pyautogui (cần thiết nếu chuột di chuyển nhiều)
-pyautogui.FAILSAFE = True
+# Tắt failsafe pyautogui (tránh crash FailSafeException khi di chuột vào góc màn hình)
+pyautogui.FAILSAFE = False
 pyautogui.PAUSE = 0  # Chỉnh về 0 để loại bỏ hoàn toàn độ trễ 50ms mặc định
 
 
@@ -44,12 +44,17 @@ class GestureController:
             from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 
             devices = AudioUtilities.GetSpeakers()
-            interface = devices.Activate(
-                IAudioEndpointVolume._iid_, CLSCTX_ALL, None
-            )
-            self._volume_controller = cast(
-                interface, POINTER(IAudioEndpointVolume)
-            )
+            if hasattr(devices, "EndpointVolume"):
+                # pycaw bản mới trả về AudioDevice có sẵn thuộc tính EndpointVolume
+                self._volume_controller = devices.EndpointVolume
+            else:
+                # pycaw bản cũ dùng Activate()
+                interface = devices.Activate(
+                    IAudioEndpointVolume._iid_, CLSCTX_ALL, None
+                )
+                self._volume_controller = cast(
+                    interface, POINTER(IAudioEndpointVolume)
+                )
             print("✓ Volume controller initialized")
         except Exception as e:
             print(f"⚠ Không thể khởi tạo volume controller: {e}")

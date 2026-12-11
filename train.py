@@ -2,6 +2,7 @@
 train.py - Pipeline huấn luyện CNN model
 """
 import os
+import sys
 import time
 import torch
 import torch.nn as nn
@@ -130,4 +131,6 @@ def train_model():
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     train_model()

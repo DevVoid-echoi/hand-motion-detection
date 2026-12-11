@@ -117,7 +117,7 @@ def get_dataloaders(root_dir=DATASET_DIR, batch_size=BATCH_SIZE):
     if len(full_dataset) == 0:
         raise ValueError(
             f"Dataset trống! Hãy thu thập dữ liệu trước bằng:\n"
-            f"  python main.py --mode collect"
+            f"  python collect_data.py  (hoặc python main_gui.py)"
         )
 
     # Split train/val
