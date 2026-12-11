@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Claude Code (local, per-user settings)
+.claude/settings.local.json
+
+# Training artifacts (except the main model models/best_model.pth)
+runs/
+*.log
+models/*.pth
+!models/best_model.pth
