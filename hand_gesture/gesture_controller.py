@@ -5,8 +5,10 @@ import time
 import pyautogui
 from .config import COOLDOWN_SECONDS
 
-# Disable pyautogui failsafe to avoid FailSafeException when cursor hits screen corners
-pyautogui.FAILSAFE = False
+# Keep pyautogui failsafe on (move the mouse to a screen corner to abort).
+# Gesture-driven cursor moves are kept 1px away from the edges (see _move_cursor)
+# so they never trigger it by themselves.
+pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0  # Set to 0 to remove the default 50ms delay entirely
 
 
@@ -203,9 +205,14 @@ class GestureController:
             # Update history
             self.prev_x, self.prev_y = smooth_x, smooth_y
 
+            # Stay 1px inside the screen edges so gesture moves never land on a
+            # failsafe corner; a real mouse moved into a corner still aborts.
+            target_x = max(1, min(screen_w - 2, int(smooth_x)))
+            target_y = max(1, min(screen_h - 2, int(smooth_y)))
+
             # Actually move the cursor (duration=0 to avoid pyautogui delay)
-            pyautogui.moveTo(int(smooth_x), int(smooth_y), duration=0)
-            return f"🖱 Cursor → ({int(smooth_x)}, {int(smooth_y)})"
+            pyautogui.moveTo(target_x, target_y, duration=0)
+            return f"🖱 Cursor → ({target_x}, {target_y})"
         return None
 
     def _slide_previous(self, _=None):
