@@ -25,6 +25,22 @@ def safe_imwrite(filepath, img):
     return False
 
 
+def next_file_index(gesture_dir, gesture):
+    """
+    Return the index after the highest existing <gesture>_NNNN image,
+    so new captures never overwrite old ones even if numbering has gaps.
+    """
+    prefix = f"{gesture}_"
+    indices = []
+    for f in os.listdir(gesture_dir):
+        stem, ext = os.path.splitext(f)
+        if ext in ('.jpg', '.png') and stem.startswith(prefix):
+            number = stem[len(prefix):]
+            if number.isdigit():
+                indices.append(int(number))
+    return max(indices) + 1 if indices else 0
+
+
 def create_dataset_dirs():
     """Create a directory for each gesture."""
     for gesture in GESTURES:
@@ -53,7 +69,8 @@ def collect_gesture_data():
         return
 
     current_gesture_idx = 0
-    count = 0
+    total_count = 0     # All images for the current gesture (existing + new)
+    session_count = 0   # Images captured in this session for the current gesture
     auto_capture = False
     last_capture_time = 0
     capture_interval = 0.15  # Auto capture every 0.15s
@@ -71,12 +88,14 @@ def collect_gesture_data():
         gesture = GESTURES[current_gesture_idx]
         gesture_dir = os.path.join(DATASET_DIR, gesture)
 
-        # Count existing images
-        existing = len([f for f in os.listdir(gesture_dir)
-                       if f.endswith(('.jpg', '.png'))])
-        count = existing
+        # Keep existing images and capture COLLECT_NUM_SAMPLES more on top
+        total_count = len([f for f in os.listdir(gesture_dir)
+                           if f.endswith(('.jpg', '.png'))])
+        session_count = 0
+        file_index = next_file_index(gesture_dir, gesture)
 
-        print(f"\n→ Collecting: [{gesture}] ({count}/{COLLECT_NUM_SAMPLES})")
+        print(f"\n→ Collecting: [{gesture}] "
+              f"({total_count} existing, capturing {COLLECT_NUM_SAMPLES} more)")
 
         while True:
             ret, frame = cap.read()
@@ -107,7 +126,8 @@ def collect_gesture_data():
                     hand_crop = crop_hand(black_canvas, landmarks, size=IMG_SIZE)
 
             # Display info
-            status_text = f"Gesture: {gesture} | Count: {count}/{COLLECT_NUM_SAMPLES}"
+            status_text = (f"Gesture: {gesture} | Session: {session_count}/{COLLECT_NUM_SAMPLES}"
+                           f" | Total: {total_count}")
             mode_text = "AUTO CAPTURE" if auto_capture else "MANUAL"
 
             cv2.putText(frame, status_text, (10, 30),
@@ -125,14 +145,17 @@ def collect_gesture_data():
             if auto_capture and hand_crop is not None:
                 current_time = time.time()
                 if current_time - last_capture_time >= capture_interval:
-                    filename = f"{gesture}_{count:04d}.jpg"
+                    filename = f"{gesture}_{file_index:04d}.jpg"
                     filepath = os.path.join(gesture_dir, filename)
-                    safe_imwrite(filepath, hand_crop)
-                    count += 1
+                    if safe_imwrite(filepath, hand_crop):
+                        file_index += 1
+                        total_count += 1
+                        session_count += 1
                     last_capture_time = current_time
 
-                    if count >= COLLECT_NUM_SAMPLES:
-                        print(f"  ✓ Collected {COLLECT_NUM_SAMPLES} images for [{gesture}]!")
+                    if session_count >= COLLECT_NUM_SAMPLES:
+                        print(f"  ✓ Collected {COLLECT_NUM_SAMPLES} new images for [{gesture}]"
+                              f" (total: {total_count})!")
                         auto_capture = False
                         break
 
@@ -149,11 +172,14 @@ def collect_gesture_data():
                 auto_capture = not auto_capture
                 print(f"  {'▶ Started' if auto_capture else '⏸ Paused'} auto capture")
             elif key == ord('c') and hand_crop is not None:
-                filename = f"{gesture}_{count:04d}.jpg"
+                filename = f"{gesture}_{file_index:04d}.jpg"
                 filepath = os.path.join(gesture_dir, filename)
-                safe_imwrite(filepath, hand_crop)
-                count += 1
-                print(f"  📷 Captured: {filename} ({count}/{COLLECT_NUM_SAMPLES})")
+                if safe_imwrite(filepath, hand_crop):
+                    file_index += 1
+                    total_count += 1
+                    session_count += 1
+                    print(f"  📷 Captured: {filename} "
+                          f"(session {session_count}/{COLLECT_NUM_SAMPLES}, total {total_count})")
             elif key == ord('n'):
                 break
 

@@ -44,7 +44,7 @@ AUGMENTATION = {
 }
 
 # ==================== Data Collection ====================
-COLLECT_NUM_SAMPLES = 200   # Number of images to collect per gesture
+COLLECT_NUM_SAMPLES = 300   # Number of images to collect per gesture
 CAMERA_INDEX = 0            # Camera index (0 = default webcam)
 
 # ==================== Prediction ====================
