@@ -72,6 +72,32 @@ class HandGesturePredictor:
 
         return None
 
+    def _classify(self, frame, landmarks):
+        # CREATE A SKELETON IMAGE ON A BLACK BACKGROUND
+        black_canvas = np.zeros_like(frame)
+        draw_landmarks(black_canvas, landmarks)
+        # Crop the skeleton region for the CNN
+        hand_crop = crop_hand(black_canvas, landmarks)
+
+        if hand_crop is None:
+            return None, 0.0
+
+        pil_image = Image.fromarray(cv2.cvtColor(hand_crop, cv2.COLOR_BGR2RGB))
+        input_tensor = self.transform(pil_image).unsqueeze(0).to(self.device)
+        # Predict
+        with torch.no_grad():
+            outputs = self.model(input_tensor)
+            probabilities = torch.softmax(outputs, dim=1)
+            conf, predicted = torch.max(probabilities, 1)
+
+        confidence = conf.item()
+        if confidence < CONFIDENCE_THRESHOLD:
+            return None, confidence
+        pred_name = GESTURES[predicted.item()]
+        if pred_name in ["swipe_left", "swipe_right"]:
+            return None, confidence
+        return pred_name, confidence
+
     def predict_frame(self, frame):
         """
         Predict the gesture from a single frame.
@@ -99,40 +125,18 @@ class HandGesturePredictor:
                 index_tip = landmarks[INDEX_FINGER_TIP_IDX]
                 extra_data = {"x": index_tip.x, "y": index_tip.y}
 
-                # Check for a swipe first
+                gesture_name, confidence = self._classify(frame, landmarks)
+                if gesture_name == "point":
+                    self._wrist_history.clear()
+                    break
+
                 swipe = self._detect_swipe(landmarks, frame.shape[1])
                 if swipe:
                     gesture_name = swipe
                     confidence = 1.0
                     break
-
-                # Not a swipe → use the CNN
-                # CREATE A SKELETON IMAGE ON A BLACK BACKGROUND
-                black_canvas = np.zeros_like(frame)
-                draw_landmarks(black_canvas, landmarks)
-
-                # Crop the skeleton region for the CNN
-                hand_crop = crop_hand(black_canvas, landmarks)
-                if hand_crop is not None:
-                    # Preprocess
-                    pil_image = Image.fromarray(cv2.cvtColor(hand_crop, cv2.COLOR_BGR2RGB))
-                    input_tensor = self.transform(pil_image).unsqueeze(0).to(self.device)
-
-                    # Predict
-                    with torch.no_grad():
-                        outputs = self.model(input_tensor)
-                        probabilities = torch.softmax(outputs, dim=1)
-                        conf, predicted = torch.max(probabilities, 1)
-
-                        confidence = conf.item()
-                        if confidence >= CONFIDENCE_THRESHOLD:
-                            pred_name = GESTURES[predicted.item()]
-                            # Don't let the CNN trigger motion gestures (swipes) while the hand is still
-                            # Ignore them entirely to avoid accidentally triggering other actions
-                            if pred_name in ["swipe_left", "swipe_right"]:
-                                gesture_name = None
-                            else:
-                                gesture_name = pred_name
+        else:
+            self._wrist_history.clear()
 
         # Draw the result on the frame
         if gesture_name:
