@@ -3,7 +3,7 @@ gesture_controller.py - Map hand gestures to computer control actions
 """
 import time
 import pyautogui
-from .config import COOLDOWN_SECONDS
+from .config import COOLDOWN_SECONDS, GESTURE_STABLE_FRAMES
 
 # Keep pyautogui failsafe on (move the mouse to a screen corner to abort).
 # Gesture-driven cursor moves are kept 1px away from the edges (see _move_cursor)
@@ -29,7 +29,11 @@ class GestureController:
 
     def __init__(self):
         self._last_action_time = {}  # gesture → last_executed_time
-        self.last_gesture = None     # Track last gesture for edge-triggering
+        self.last_gesture = None     # Current stable gesture, for edge-triggering
+        # Debounce: a new gesture (or no gesture) must last GESTURE_STABLE_FRAMES
+        # frames in a row before it replaces last_gesture
+        self._candidate = None
+        self._candidate_frames = 0
         self._volume_controller = None
         self._init_volume_control()
 
@@ -91,13 +95,31 @@ class GestureController:
         Returns:
             Description of the action performed, or None if on cooldown
         """
-        # Hand lost or no gesture -> reset state
+        # Swipes are one-frame motion events from the predictor: act on them
+        # right away (cooldown still applies) and leave the stable state alone
+        if gesture in ("swipe_left", "swipe_right"):
+            if self._is_cooldown(gesture):
+                return None
+            return self._run_action(gesture, extra_data)
+
+        # Debounce the CNN output: one or two frames of low confidence (None) or
+        # a misread gesture must not reset the state, or a held one-shot gesture
+        # would fire again after every flicker
+        if gesture == self._candidate:
+            self._candidate_frames += 1
+        else:
+            self._candidate = gesture
+            self._candidate_frames = 1
+        if self._candidate_frames < GESTURE_STABLE_FRAMES:
+            gesture = self.last_gesture   # Not stable yet: keep the current state
+
+        # Hand lost or no gesture (stable) -> reset state
         if not gesture:
             self.last_gesture = None
             return None
 
         # Gestures that fire only once until the hand is lowered
-        one_shot_gestures = ["fist", "open_palm", "peace", "pinch", "swipe_left", "swipe_right"]
+        one_shot_gestures = ["fist", "open_palm", "peace", "pinch"]
 
         # If this is a one-shot gesture and IDENTICAL to the previous frame's gesture -> skip
         if gesture in one_shot_gestures and gesture == self.last_gesture:
@@ -110,6 +132,10 @@ class GestureController:
         if self._is_cooldown(gesture):
             return None
 
+        return self._run_action(gesture, extra_data)
+
+    def _run_action(self, gesture, extra_data=None):
+        """Call the action mapped to the gesture and return its description."""
         action_map = {
             "fist": self._play_pause,
             "open_palm": self._mute_unmute,
