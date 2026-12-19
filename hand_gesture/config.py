@@ -51,6 +51,7 @@ CAMERA_INDEX = 0                # Camera index (0 = default webcam)
 # ==================== Prediction ====================
 CONFIDENCE_THRESHOLD = 0.6  # Minimum confidence required to execute an action
 COOLDOWN_SECONDS = 1.0      # Wait time between two executions of an action
+GESTURE_STABLE_FRAMES = 3   # Frames a gesture must last before it counts (filters CNN flicker)
 
 # ==================== Swipe Detection ====================
 SWIPE_DISTANCE_THRESHOLD = 80   # Minimum pixels to count as a swipe
