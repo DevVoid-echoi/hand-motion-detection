@@ -139,7 +139,7 @@ class HandGestureApp:
 
     def check_dataset(self):
         """Check and print the number of collected images per gesture."""
-        from .config import DATASET_DIR, GESTURES, COLLECT_NUM_SAMPLES
+        from .config import DATASET_DIR, GESTURES, MIN_SAMPLES_PER_GESTURE
 
         print("=" * 50)
         print("  DATASET CHECK")
@@ -157,13 +157,13 @@ class HandGestureApp:
                 count = 0
 
             total += count
-            status = "✓" if count >= COLLECT_NUM_SAMPLES else "✗"
-            if count < COLLECT_NUM_SAMPLES:
+            status = "✓" if count >= MIN_SAMPLES_PER_GESTURE else "✗"
+            if count < MIN_SAMPLES_PER_GESTURE:
                 all_ready = False
 
-            bar_len = min(count, COLLECT_NUM_SAMPLES) * 20 // max(COLLECT_NUM_SAMPLES, 1)
+            bar_len = min(count, MIN_SAMPLES_PER_GESTURE) * 20 // max(MIN_SAMPLES_PER_GESTURE, 1)
             bar = "█" * bar_len + "░" * (20 - bar_len)
-            print(f"  {status} {gesture:15s} [{bar}] {count:4d}/{COLLECT_NUM_SAMPLES}")
+            print(f"  {status} {gesture:15s} [{bar}] {count:4d}/{MIN_SAMPLES_PER_GESTURE}")
 
         print(f"\n  Total: {total} images")
 

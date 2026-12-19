@@ -44,8 +44,9 @@ AUGMENTATION = {
 }
 
 # ==================== Data Collection ====================
-COLLECT_NUM_SAMPLES = 300   # Number of images to collect per gesture
-CAMERA_INDEX = 0            # Camera index (0 = default webcam)
+COLLECT_NUM_SAMPLES = 300       # New images to capture per gesture in each session
+MIN_SAMPLES_PER_GESTURE = 200   # Minimum images per gesture before training (Check Dataset)
+CAMERA_INDEX = 0                # Camera index (0 = default webcam)
 
 # ==================== Prediction ====================
 CONFIDENCE_THRESHOLD = 0.6  # Minimum confidence required to execute an action

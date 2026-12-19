@@ -56,7 +56,7 @@ def collect_gesture_data():
     Controls:
         - Press 's' to start/pause auto capture
         - Press 'c' to capture a single image
-        - Press 'n' to move to the next gesture
+        - Press 'n' to move to the next gesture (auto capture turns off)
         - Press 'q' to quit
     """
     create_dataset_dirs()
@@ -93,9 +93,10 @@ def collect_gesture_data():
                            if f.endswith(('.jpg', '.png'))])
         session_count = 0
         file_index = next_file_index(gesture_dir, gesture)
+        auto_capture = False   # Wait for S again so the user can change their hand pose first
 
         print(f"\n→ Collecting: [{gesture}] "
-              f"({total_count} existing, capturing {COLLECT_NUM_SAMPLES} more)")
+              f"({total_count} existing, capturing {COLLECT_NUM_SAMPLES} more) - press S to start")
 
         while True:
             ret, frame = cap.read()

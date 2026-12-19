@@ -84,10 +84,12 @@ The repo already ships with the dataset and `models/best_model.pth`, so you can 
 |------|------------------------------|
 | `S`  | Toggle auto capture          |
 | `C`  | Capture a single image       |
-| `N`  | Move to the next gesture     |
+| `N`  | Move to the next gesture (auto capture turns off; press `S` again) |
 | `Q`  | Quit                         |
 
-Images are saved to `dataset/<gesture>/`. By default 200 images are collected per gesture; keep changing your hand angle while capturing.
+Images are saved to `dataset/<gesture>/`. Each session keeps the existing images and captures `COLLECT_NUM_SAMPLES` more per gesture (default 300); new files continue the numbering, so nothing is overwritten. Keep changing your hand angle while capturing.
+
+Training needs at least `MIN_SAMPLES_PER_GESTURE` images per gesture (default 200). The GUI's **Check Dataset** button shows which gestures are below it.
 
 ### 2. Training
 
