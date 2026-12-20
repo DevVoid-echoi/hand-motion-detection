@@ -1,14 +1,14 @@
 """
 cnn_numpy_implement.py - Re-implementation of HandGestureCNN (hand_gesture/model.py) in pure NumPy
 
-Includes the forward pass (Conv → BatchNorm → ReLU → MaxPool x3 → FC 8192 → 512 → 128 → 9),
+Includes the forward pass (Conv → BatchNorm → ReLU → MaxPool x3 → FC 8192 → 512 → 128 → 7),
 backward for each layer and for the whole network. Verified against PyTorch autograd and
 the weights in models/best_model.pth.
 """
 import numpy as np
 
 #           -----Parameter initialization-----
-def init_params(num_classes=9, channels=(3, 32, 64, 128), img_size=64, seed=0):
+def init_params(num_classes=7, channels=(3, 32, 64, 128), img_size=64, seed=0):
     """
     Initialize weights with He init: w ~ N(0, 2 / fan_in)
     => Keeps signal variance stable through ReLU, avoiding vanishing/exploding gradients
@@ -202,7 +202,7 @@ def forward_with_cache(x, params, bn_state, train=True):
         Flatten                         : 128x8x8 → 8192
         Linear → ReLU → Dropout(0.5)    : 8192 → 512
         Linear → ReLU → Dropout(0.3)    : 512 → 128
-        Linear                          : 128 → 9 (logits)
+        Linear                          : 128 → 7 (logits)
 
     x: (N, C_in, H, W)  - Input image batch
     params: dict of learnable parameters (see init_params)

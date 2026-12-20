@@ -10,6 +10,7 @@ MODEL_SAVE_PATH = os.path.join(BASE_DIR, "models", "best_model.pth")
 HAND_LANDMARKER_PATH = os.path.join(BASE_DIR, "models", "hand_landmarker.task")
 
 # ==================== Gestures ====================
+# Static hand poses: these are the CNN's classes, collected and trained on.
 GESTURES = [
     "fist",           # Closed fist
     "open_palm",      # Open palm
@@ -17,10 +18,12 @@ GESTURES = [
     "thumbs_down",    # Thumb down
     "peace",          # Two fingers (V sign)
     "point",          # Pointing (index finger)
-    "swipe_left",     # Swipe left
-    "swipe_right",    # Swipe right
     "pinch",          # Pinch fingers (mouse click)
 ]
+
+# Motion gestures: detected from wrist movement in predict.py, not by the CNN
+# (a single still image cannot show the direction of a swipe).
+MOTION_GESTURES = ["swipe_left", "swipe_right"]
 
 NUM_CLASSES = len(GESTURES)
 
@@ -32,7 +35,12 @@ IMG_CHANNELS = 3        # RGB
 BATCH_SIZE = 32
 LEARNING_RATE = 0.001
 NUM_EPOCHS = 50
-TRAIN_SPLIT = 0.8       # 80% train, 20% validation
+# Split each gesture's images in capture order (by file number): the oldest go to
+# train, then val, and the newest to test. Frames 0.15s apart are near-duplicates,
+# so a random split would leak them into val/test and inflate accuracy.
+VAL_SPLIT = 0.15        # Picks the best epoch (early stopping)
+TEST_SPLIT = 0.15       # Held out, evaluated once after training
+SPLIT_GAP = 5           # Frames dropped at each block boundary (no near-duplicates across sets)
 EARLY_STOP_PATIENCE = 7 # Stop early if val_loss doesn't improve for N epochs
 
 # ==================== Data Augmentation ====================

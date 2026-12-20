@@ -12,7 +12,7 @@ from PIL import Image
 from .model import load_model
 from .dataset import get_inference_transform
 from .config import (
-    MODEL_SAVE_PATH, GESTURES, CAMERA_INDEX, CONFIDENCE_THRESHOLD,
+    MODEL_SAVE_PATH, GESTURES, CAMERA_INDEX, CONFIDENCE_THRESHOLD, IMG_SIZE,
     SWIPE_DISTANCE_THRESHOLD, SWIPE_TIME_WINDOW
 )
 from .landmarks import (
@@ -77,7 +77,9 @@ class HandGesturePredictor:
         black_canvas = np.zeros_like(frame)
         draw_landmarks(black_canvas, landmarks)
         # Crop the skeleton region for the CNN
-        hand_crop = crop_hand(black_canvas, landmarks)
+        # Resize with cv2 exactly like collect_data.py, so the CNN sees the same
+        # pixels it was trained on (see the note at the top of landmarks.py)
+        hand_crop = crop_hand(black_canvas, landmarks, size=IMG_SIZE)
 
         if hand_crop is None:
             return None, 0.0
@@ -93,10 +95,8 @@ class HandGesturePredictor:
         confidence = conf.item()
         if confidence < CONFIDENCE_THRESHOLD:
             return None, confidence
-        pred_name = GESTURES[predicted.item()]
-        if pred_name in ["swipe_left", "swipe_right"]:
-            return None, confidence
-        return pred_name, confidence
+        # GESTURES holds only static poses; swipes come from _detect_swipe
+        return GESTURES[predicted.item()], confidence
 
     def predict_frame(self, frame):
         """
