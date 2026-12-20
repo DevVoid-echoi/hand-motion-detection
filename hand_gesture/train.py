@@ -11,8 +11,28 @@ from .model import get_model
 from .dataset import get_dataloaders
 from .config import (
     MODEL_SAVE_PATH, NUM_CLASSES, NUM_EPOCHS,
-    LEARNING_RATE, EARLY_STOP_PATIENCE
+    LEARNING_RATE, EARLY_STOP_PATIENCE, GESTURES
 )
+
+
+def evaluate_test(model, test_loader, device):
+    """Accuracy on the held-out test set, overall and per class."""
+    model.eval()
+    correct = [0] * NUM_CLASSES
+    total = [0] * NUM_CLASSES
+    with torch.no_grad():
+        for images, labels in test_loader:
+            predicted = model(images.to(device)).argmax(dim=1).cpu()
+            for label, pred in zip(labels.tolist(), predicted.tolist()):
+                total[label] += 1
+                correct[label] += int(label == pred)
+
+    overall = sum(correct) / max(sum(total), 1) * 100
+    print(f"\n  Test accuracy: {overall:.1f}% ({sum(correct)}/{sum(total)})")
+    for name, c, t in zip(GESTURES, correct, total):
+        if t:
+            print(f"    {name:12s} {c / t * 100:5.1f}% ({c}/{t})")
+    return overall
 
 
 def train_model():
@@ -23,7 +43,7 @@ def train_model():
     print(f"🖥  Device: {device}")
 
     # Load data
-    train_loader, val_loader, dataset = get_dataloaders()
+    train_loader, val_loader, test_loader, dataset = get_dataloaders()
 
     # Create model
     model = get_model(num_classes=NUM_CLASSES, device=device)
@@ -121,9 +141,16 @@ def train_model():
                 break
 
     elapsed = time.time() - start_time
+
+    # Evaluate the saved best model once on the test set. Val picked the epoch,
+    # so only the test number estimates accuracy on new captures.
+    model.load_state_dict(torch.load(MODEL_SAVE_PATH, map_location=device))
+    history["test_acc"] = evaluate_test(model, test_loader, device)
+
     print(f"\n{'='*60}")
     print(f"  Training finished in {elapsed:.1f}s")
     print(f"  Best Val Loss: {best_val_loss:.4f}")
+    print(f"  Test Acc:      {history['test_acc']:.1f}%")
     print(f"  Model saved: {MODEL_SAVE_PATH}")
     print(f"{'='*60}")
 

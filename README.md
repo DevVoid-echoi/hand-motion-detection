@@ -1,6 +1,6 @@
 # 🖐 Hand Motion Detection
 
-Control your computer with hand gestures through a webcam. **MediaPipe** detects 21 hand landmarks, which are redrawn as a skeleton image on a black background; a **CNN** (PyTorch) then classifies that image into one of 9 gestures and maps it to an action (play/pause, volume, mouse movement, slide navigation…).
+Control your computer with hand gestures through a webcam. **MediaPipe** detects 21 hand landmarks, which are redrawn as a skeleton image on a black background; a **CNN** (PyTorch) then classifies that image into one of 7 static gestures, swipes are detected from wrist motion, and each gesture maps to an action (play/pause, volume, mouse movement, slide navigation…).
 
 The project also includes a from-scratch re-implementation of the CNN in **pure NumPy** (forward + backward) to illustrate how the network works internally.
 
@@ -28,7 +28,7 @@ Using skeleton images instead of raw camera frames makes the model independent o
 | `swipe_left`  | Previous slide (← key)            |
 | `swipe_right` | Next slide (→ key)                |
 
-`swipe_left` / `swipe_right` are detected from wrist movement within 0.5s, not by the CNN.
+`swipe_left` / `swipe_right` are detected from wrist movement within 0.5s, not by the CNN: a single still image cannot show the direction of a swipe, so they are not CNN classes and need no training images.
 
 ## Project structure
 
@@ -48,7 +48,7 @@ Hand_motion_detection/
 │   └── gui.py                 # Tkinter GUI
 ├── implement/
 │   └── cnn_numpy_implement.py # CNN implemented in NumPy (forward + backward)
-├── dataset/                   # 9 folders × 200 skeleton images (64×64)
+├── dataset/                   # One folder of 64×64 skeleton images per static gesture
 └── models/
     ├── best_model.pth         # Trained CNN weights
     └── hand_landmarker.task   # MediaPipe Hand Landmarker model
@@ -93,7 +93,9 @@ Training needs at least `MIN_SAMPLES_PER_GESTURE` images per gesture (default 20
 
 ### 2. Training
 
-80/20 train/val split, Adam + `ReduceLROnPlateau`, early stopping after 7 epochs without `val_loss` improvement. The best model is saved to `models/best_model.pth`.
+Each gesture's images are split **in capture order** (by file number): the oldest 70% go to train, the next 15% to validation and the newest 15% to test, with 5 frames dropped at each boundary. Frames captured 0.15s apart are near-duplicates, so a random split would put copies of the same moment in both train and val, and accuracy would look much better than it is on a new session.
+
+Adam + `ReduceLROnPlateau`, early stopping after 7 epochs without `val_loss` improvement. The best model (by validation) is saved to `models/best_model.pth`, then evaluated once on the test set, which is the number to trust.
 
 ### 3. Control
 
@@ -107,7 +109,7 @@ Input 3×64×64
 ├─ Conv3×3(64)  → BatchNorm → ReLU → MaxPool2   → 64×16×16
 ├─ Conv3×3(128) → BatchNorm → ReLU → MaxPool2   → 128×8×8
 └─ Flatten → FC 512 → ReLU → Dropout(0.5)
-           → FC 128 → ReLU → Dropout(0.3) → FC 9
+           → FC 128 → ReLU → Dropout(0.3) → FC 7
 ```
 
 About 4.36 million parameters. All hyperparameters live in [hand_gesture/config.py](hand_gesture/config.py).

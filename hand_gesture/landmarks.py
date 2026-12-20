@@ -17,9 +17,9 @@ INDEX_FINGER_TIP_IDX = 8
 FINGER_COLORS = {
     "thumb":  (0, 128, 255),   # Orange - Thumb
     "index":  (0, 255, 0),     # Green - Index finger
-    "middle": (255, 255, 0),   # Yellow - Middle finger
-    "ring":   (255, 0, 255),   # Purple - Ring finger
-    "pinky":  (0, 255, 255),   # Cyan - Pinky
+    "middle": (255, 255, 0),   # Cyan - Middle finger
+    "ring":   (255, 0, 255),   # Magenta - Ring finger
+    "pinky":  (0, 255, 255),   # Yellow - Pinky
     "palm":   (200, 200, 200), # Gray - Palm
 }
 

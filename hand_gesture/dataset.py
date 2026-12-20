@@ -3,12 +3,18 @@ dataset.py - Dataset class and data augmentation for training
 """
 import os
 from PIL import Image
-from torch.utils.data import Dataset, DataLoader, random_split
+from torch.utils.data import Dataset, DataLoader, Subset
 from torchvision import transforms
 from .config import (
-    DATASET_DIR, IMG_SIZE, GESTURES, TRAIN_SPLIT,
+    DATASET_DIR, IMG_SIZE, GESTURES, VAL_SPLIT, TEST_SPLIT, SPLIT_GAP,
     BATCH_SIZE, AUGMENTATION
 )
+
+
+def _capture_number(img_name):
+    """Capture order of '<gesture>_0042.jpg' (42). Files without a number sort last."""
+    number = os.path.splitext(img_name)[0].rsplit("_", 1)[-1]
+    return int(number) if number.isdigit() else float("inf")
 
 
 class HandGestureDataset(Dataset):
@@ -18,15 +24,15 @@ class HandGestureDataset(Dataset):
     Directory layout:
         dataset/
         ├── fist/
-        │   ├── 001.jpg
-        │   ├── 002.jpg
+        │   ├── fist_0000.jpg
+        │   ├── fist_0001.jpg
         │   └── ...
         ├── open_palm/
         │   └── ...
-        ├── swipe_left/
-        │   └── ...
-        └── swipe_right/
-            └── ...
+        └── ...                (one folder per gesture in config.GESTURES)
+
+    Samples are kept in capture order (by file number) within each class,
+    so get_dataloaders() can split them chronologically.
     """
 
     def __init__(self, root_dir=DATASET_DIR, transform=None):
@@ -47,7 +53,8 @@ class HandGestureDataset(Dataset):
                 print(f"⚠ Warning: directory '{gesture_name}' does not exist, skipping.")
                 continue
 
-            for img_name in os.listdir(gesture_dir):
+            img_names = sorted(os.listdir(gesture_dir), key=lambda n: (_capture_number(n), n))
+            for img_name in img_names:
                 if img_name.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
                     img_path = os.path.join(gesture_dir, img_name)
                     self.samples.append((img_path, label_idx))
@@ -104,47 +111,79 @@ def get_inference_transform():
     return get_val_transform()
 
 
-def get_dataloaders(root_dir=DATASET_DIR, batch_size=BATCH_SIZE):
+def chronological_split(dataset, val_split=VAL_SPLIT, test_split=TEST_SPLIT, gap=SPLIT_GAP):
     """
-    Create train and validation DataLoaders.
+    Split each class in capture order: oldest images → train, then val, newest → test.
+
+    Consecutive frames (0.15s apart) are near-duplicates. A random split puts
+    copies of the same moment in train and in val/test, so accuracy looks far
+    better than it is on a new session. Keeping time blocks together, and
+    dropping `gap` frames at each boundary, avoids that.
 
     Returns:
-        train_loader, val_loader, dataset
+        train_idx, val_idx, test_idx: lists of indices into dataset.samples
     """
-    # Create the full dataset with the train transform
-    full_dataset = HandGestureDataset(root_dir=root_dir, transform=get_train_transform())
+    by_class = {}
+    for idx, (_, label) in enumerate(dataset.samples):
+        by_class.setdefault(label, []).append(idx)   # Already in capture order
 
-    if len(full_dataset) == 0:
+    train_idx, val_idx, test_idx = [], [], []
+    for label, indices in by_class.items():
+        n = len(indices)
+        n_test = int(round(n * test_split))
+        n_val = int(round(n * val_split))
+        test_start = n - n_test
+        val_start = test_start - n_val
+        if val_start - gap <= 0:
+            raise ValueError(
+                f"Too few images for class '{dataset.classes[label]}' ({n}) to split "
+                f"into train/val/test. Collect more data first."
+            )
+        train_idx += indices[:val_start - gap]
+        val_idx += indices[val_start:test_start - gap]
+        test_idx += indices[test_start:]
+    return train_idx, val_idx, test_idx
+
+
+def get_dataloaders(root_dir=DATASET_DIR, batch_size=BATCH_SIZE):
+    """
+    Create train, validation and test DataLoaders (chronological split per class).
+
+    Returns:
+        train_loader, val_loader, test_loader, dataset
+    """
+    # Same files, two transforms: augmentation for train only
+    train_base = HandGestureDataset(root_dir=root_dir, transform=get_train_transform())
+    eval_base = HandGestureDataset(root_dir=root_dir, transform=get_val_transform())
+
+    if len(train_base) == 0:
         raise ValueError(
             f"Dataset is empty! Collect data first with:\n"
             f"  python main.py --mode collect"
         )
 
-    # Split train/val
-    train_size = int(TRAIN_SPLIT * len(full_dataset))
-    val_size = len(full_dataset) - train_size
-    train_dataset, val_dataset = random_split(full_dataset, [train_size, val_size])
-
-    # Override the transform for val_dataset (no augmentation)
-    # Note: random_split returns Subsets, so we swap the underlying dataset
-    val_dataset.dataset = HandGestureDataset(root_dir=root_dir, transform=get_val_transform())
+    train_idx, val_idx, test_idx = chronological_split(train_base)
 
     train_loader = DataLoader(
-        train_dataset, batch_size=batch_size, shuffle=True, num_workers=0
+        Subset(train_base, train_idx), batch_size=batch_size, shuffle=True, num_workers=0
     )
     val_loader = DataLoader(
-        val_dataset, batch_size=batch_size, shuffle=False, num_workers=0
+        Subset(eval_base, val_idx), batch_size=batch_size, shuffle=False, num_workers=0
+    )
+    test_loader = DataLoader(
+        Subset(eval_base, test_idx), batch_size=batch_size, shuffle=False, num_workers=0
     )
 
-    print(f"✓ Train: {train_size} samples | Val: {val_size} samples")
-    return train_loader, val_loader, full_dataset
+    print(f"✓ Train: {len(train_idx)} | Val: {len(val_idx)} | Test: {len(test_idx)} samples "
+          f"(split in capture order, {SPLIT_GAP}-frame gap)")
+    return train_loader, val_loader, test_loader, train_base
 
 
 # === Quick test ===
 if __name__ == "__main__":
     print("Checking dataset...")
     try:
-        train_loader, val_loader, dataset = get_dataloaders()
+        train_loader, val_loader, test_loader, dataset = get_dataloaders()
         for images, labels in train_loader:
             print(f"Batch shape: {images.shape}, Labels: {labels[:5]}")
             break
