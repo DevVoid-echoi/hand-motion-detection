@@ -78,10 +78,24 @@ def get_model(num_classes=NUM_CLASSES, device="cpu"):
     return model
 
 
-def load_model(model_path, num_classes=NUM_CLASSES, device="cpu"):
-    """Load a trained model from a .pth file."""
+def load_model(model_path, device="cpu"):
+    """
+    Load a trained model from a .pth file.
+
+    The class count comes from the checkpoint, so a model trained before the
+    "none" class was added (7 outputs) still loads; its outputs map to the
+    first 7 names in GESTURES.
+    """
+    state_dict = torch.load(model_path, map_location=device)
+    classifier_weights = [v for k, v in state_dict.items()
+                          if k.startswith("classifier.") and k.endswith(".weight")]
+    num_classes = classifier_weights[-1].shape[0]   # Last Linear layer
+    if num_classes != NUM_CLASSES:
+        print(f"⚠ Model has {num_classes} classes, config has {NUM_CLASSES}. "
+              f"Collect data for the new classes and retrain to use them.")
+
     model = get_model(num_classes=num_classes, device=device)
-    model.load_state_dict(torch.load(model_path, map_location=device))
+    model.load_state_dict(state_dict)
     model.eval()
     return model
 

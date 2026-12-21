@@ -19,7 +19,11 @@ GESTURES = [
     "peace",          # Two fingers (V sign)
     "point",          # Pointing (index finger)
     "pinch",          # Pinch fingers (mouse click)
+    "none",           # Not a gesture: transitions, half-formed or relaxed hands → no action
 ]
+# Keep "none" LAST: a model trained before it existed (7 outputs) still maps its
+# outputs to the right names, so it keeps working until you retrain.
+NONE_GESTURE = "none"
 
 # Motion gestures: detected from wrist movement in predict.py, not by the CNN
 # (a single still image cannot show the direction of a swipe).
@@ -60,6 +64,9 @@ CAMERA_INDEX = 0                # Camera index (0 = default webcam)
 CONFIDENCE_THRESHOLD = 0.6  # Minimum confidence required to execute an action
 COOLDOWN_SECONDS = 1.0      # Wait time between two executions of an action
 GESTURE_STABLE_FRAMES = 3   # Frames a gesture must last before it counts (filters CNN flicker)
+# fist / open_palm / peace / pinch fire only after being held this long, so a swipe
+# made with that pose is detected first. Keep it >= SWIPE_TIME_WINDOW.
+ONE_SHOT_HOLD_SECONDS = 0.5
 
 # ==================== Swipe Detection ====================
 SWIPE_DISTANCE_THRESHOLD = 80   # Minimum pixels to count as a swipe

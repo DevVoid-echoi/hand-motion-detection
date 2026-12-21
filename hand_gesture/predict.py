@@ -12,7 +12,7 @@ from PIL import Image
 from .model import load_model
 from .dataset import get_inference_transform
 from .config import (
-    MODEL_SAVE_PATH, GESTURES, CAMERA_INDEX, CONFIDENCE_THRESHOLD, IMG_SIZE,
+    MODEL_SAVE_PATH, GESTURES, NONE_GESTURE, CAMERA_INDEX, CONFIDENCE_THRESHOLD, IMG_SIZE,
     SWIPE_DISTANCE_THRESHOLD, SWIPE_TIME_WINDOW
 )
 from .landmarks import (
@@ -96,7 +96,10 @@ class HandGesturePredictor:
         if confidence < CONFIDENCE_THRESHOLD:
             return None, confidence
         # GESTURES holds only static poses; swipes come from _detect_swipe
-        return GESTURES[predicted.item()], confidence
+        pred_name = GESTURES[predicted.item()]
+        if pred_name == NONE_GESTURE:
+            return None, confidence   # A hand, but not a gesture: no action
+        return pred_name, confidence
 
     def predict_frame(self, frame):
         """

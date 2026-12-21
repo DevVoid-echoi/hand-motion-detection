@@ -7,7 +7,7 @@ import cv2
 import time
 import numpy as np
 import mediapipe as mp
-from .config import DATASET_DIR, GESTURES, CAMERA_INDEX, COLLECT_NUM_SAMPLES, IMG_SIZE
+from .config import DATASET_DIR, GESTURES, NONE_GESTURE, CAMERA_INDEX, COLLECT_NUM_SAMPLES, IMG_SIZE
 from .landmarks import create_hand_landmarker, draw_landmarks, crop_hand
 
 
@@ -97,6 +97,9 @@ def collect_gesture_data():
 
         print(f"\n→ Collecting: [{gesture}] "
               f"({total_count} existing, capturing {COLLECT_NUM_SAMPLES} more) - press S to start")
+        if gesture == NONE_GESTURE:
+            print("  Show hands that are NOT one of the gestures: move between gestures,")
+            print("  half-formed gestures, a relaxed or tilted hand, a hand partly out of view.")
 
         while True:
             ret, frame = cap.read()
