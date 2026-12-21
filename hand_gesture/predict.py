@@ -288,7 +288,9 @@ def run_realtime_controller():
 
         if gesture:
             if action_result:
-                print(f"  → {gesture} ({confidence:.0%}) | Action: {action_result}")
+                # Avoid spamming the GUI console at 20-30 FPS while moving the cursor
+                if gesture != "point":
+                    print(f"  → {gesture} ({confidence:.0%}) | Action: {action_result}")
                 # Show the action on screen (ASCII-safe for cv2.putText)
                 overlay_text = _to_ascii_overlay(action_result)
                 cv2.putText(annotated, overlay_text, (10, 80),

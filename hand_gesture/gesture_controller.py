@@ -1,13 +1,15 @@
 """
 gesture_controller.py - Map hand gestures to computer control actions
 """
+import math
 import time
 import pyautogui
 from .config import (
     COOLDOWN_SECONDS, GESTURE_STABLE_FRAMES, ONE_SHOT_HOLD_SECONDS,
     PINCH_STABLE_FRAMES, PINCH_HOLD_SECONDS, PINCH_COOLDOWN_SECONDS,
     SWIPE_COOLDOWN_SECONDS,
-    POINTER_X_MIN, POINTER_X_MAX, POINTER_Y_MIN, POINTER_Y_MAX
+    POINTER_X_MIN, POINTER_X_MAX, POINTER_Y_MIN, POINTER_Y_MAX,
+    POINTER_SMOOTH_MIN, POINTER_SMOOTH_MAX, POINTER_DEADZONE_PX, POINTER_FAST_PX
 )
 
 # Keep pyautogui failsafe on (move the mouse to a screen corner to abort).
@@ -47,10 +49,10 @@ class GestureController:
         self._volume_controller = None
         self._init_volume_control()
 
-        # State for cursor smoothing (Exponential Moving Average)
-        self.prev_x = 0
-        self.prev_y = 0
-        self.smoothing_factor = 0.75  # Higher responsiveness while keeping jitter low
+        # State for adaptive cursor smoothing (speed-adaptive EMA + deadzone)
+        self.prev_x = None
+        self.prev_y = None
+        self._screen_size = pyautogui.size()
 
     def _init_volume_control(self):
         """Initialize pycaw for Windows volume control (safe in worker threads)."""
@@ -154,6 +156,10 @@ class GestureController:
 
         # A new stable gesture (or no gesture) starts a new hold
         if gesture != self.last_gesture:
+            if gesture == "point":
+                # Start smoothly from the actual current OS cursor position
+                cur_x, cur_y = pyautogui.position()
+                self.prev_x, self.prev_y = float(cur_x), float(cur_y)
             self.last_gesture = gesture
             self._stable_since = now
             self._fired = False
@@ -254,17 +260,16 @@ class GestureController:
         return "📸 Screenshot"
 
     def _move_cursor(self, extra_data=None):
-        """Move the cursor to the hand anchor position (smoothed with EMA)."""
+        """Move the cursor with speed-adaptive EMA smoothing and micro-jitter deadzone."""
         if extra_data and extra_data.get("freeze_cursor"):
             return None
         if extra_data and "x" in extra_data and "y" in extra_data:
-            screen_w, screen_h = pyautogui.size()
-            # Map the ergonomic Pointer Safe Zone inside the camera view to the full screen.
-            # Positioned lower (POINTER_Y_MIN..POINTER_Y_MAX) so you don't need to raise your arm high.
+            screen_w, screen_h = self._screen_size
+            # Map the ergonomic pointer region inside the camera view to the full screen.
             active_w = max(1e-6, POINTER_X_MAX - POINTER_X_MIN)
             active_h = max(1e-6, POINTER_Y_MAX - POINTER_Y_MIN)
 
-            # Compute the hand's relative position within the safe zone
+            # Compute the hand's relative position within the active region
             norm_x = (extra_data["x"] - POINTER_X_MIN) / active_w
             norm_y = (extra_data["y"] - POINTER_Y_MIN) / active_h
 
@@ -277,20 +282,33 @@ class GestureController:
             raw_y = norm_y * screen_h
 
             # Initialize on the first movement
-            if self.prev_x == 0 and self.prev_y == 0:
+            if self.prev_x is None or self.prev_y is None:
                 self.prev_x, self.prev_y = raw_x, raw_y
 
-            # Apply Exponential Moving Average (EMA)
-            smooth_x = self.prev_x + self.smoothing_factor * (raw_x - self.prev_x)
-            smooth_y = self.prev_y + self.smoothing_factor * (raw_y - self.prev_y)
+            dx = raw_x - self.prev_x
+            dy = raw_y - self.prev_y
+            dist = math.hypot(dx, dy)
+
+            # Deadzone: ignore tiny landmark jitter so the cursor stays rock-steady when aiming
+            if dist < POINTER_DEADZONE_PX:
+                target_x = max(1, min(screen_w - 2, int(round(self.prev_x))))
+                target_y = max(1, min(screen_h - 2, int(round(self.prev_y))))
+                return f"🖱 Cursor → ({target_x}, {target_y})"
+
+            # Adaptive EMA: smooth heavily on small/slow moves, respond fast on big moves
+            speed_t = min(1.0, (dist - POINTER_DEADZONE_PX) / max(1.0, POINTER_FAST_PX - POINTER_DEADZONE_PX))
+            alpha = POINTER_SMOOTH_MIN + (POINTER_SMOOTH_MAX - POINTER_SMOOTH_MIN) * speed_t
+
+            smooth_x = self.prev_x + alpha * dx
+            smooth_y = self.prev_y + alpha * dy
 
             # Update history
             self.prev_x, self.prev_y = smooth_x, smooth_y
 
             # Stay 1px inside the screen edges so gesture moves never land on a
             # failsafe corner; a real mouse moved into a corner still aborts.
-            target_x = max(1, min(screen_w - 2, int(smooth_x)))
-            target_y = max(1, min(screen_h - 2, int(smooth_y)))
+            target_x = max(1, min(screen_w - 2, int(round(smooth_x))))
+            target_y = max(1, min(screen_h - 2, int(round(smooth_y))))
 
             # Actually move the cursor (duration=0 to avoid pyautogui delay)
             pyautogui.moveTo(target_x, target_y, duration=0)

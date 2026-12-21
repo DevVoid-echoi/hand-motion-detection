@@ -1,6 +1,7 @@
 """
 train.py - CNN model training pipeline
 """
+import io
 import os
 import sys
 import time
@@ -13,6 +14,28 @@ from .config import (
     MODEL_SAVE_PATH, NUM_CLASSES, NUM_EPOCHS,
     LEARNING_RATE, EARLY_STOP_PATIENCE, GESTURES
 )
+
+
+def _safe_torch_save(state_dict, filepath, retries=5):
+    """
+    Save model weights safely on Windows with Unicode paths and antivirus scanners.
+    Serializes in memory, writes to a temporary file, and atomically replaces the target.
+    """
+    buf = io.BytesIO()
+    torch.save(state_dict, buf)
+    data = buf.getvalue()
+
+    tmp_path = filepath + ".tmp"
+    for attempt in range(retries):
+        try:
+            with open(tmp_path, "wb") as f:
+                f.write(data)
+            os.replace(tmp_path, filepath)
+            return
+        except OSError:
+            if attempt == retries - 1:
+                raise
+            time.sleep(0.25)
 
 
 def evaluate_test(model, test_loader, device):
@@ -132,7 +155,7 @@ def train_model():
         if val_loss < best_val_loss:
             best_val_loss = val_loss
             patience_counter = 0
-            torch.save(model.state_dict(), MODEL_SAVE_PATH)
+            _safe_torch_save(model.state_dict(), MODEL_SAVE_PATH)
             print(f"  💾 Saved best model (val_loss={val_loss:.4f})")
         else:
             patience_counter += 1
@@ -144,7 +167,8 @@ def train_model():
 
     # Evaluate the saved best model once on the test set. Val picked the epoch,
     # so only the test number estimates accuracy on new captures.
-    model.load_state_dict(torch.load(MODEL_SAVE_PATH, map_location=device))
+    with open(MODEL_SAVE_PATH, "rb") as f:
+        model.load_state_dict(torch.load(f, map_location=device))
     history["test_acc"] = evaluate_test(model, test_loader, device)
 
     print(f"\n{'='*60}")

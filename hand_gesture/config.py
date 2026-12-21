@@ -90,6 +90,11 @@ POINTER_X_MIN = 0.28
 POINTER_X_MAX = 0.72
 POINTER_Y_MIN = 0.48
 POINTER_Y_MAX = 0.80
+# Adaptive EMA smoothing: smooth when aiming slowly, snappy when moving fast
+POINTER_SMOOTH_MIN = 0.18       # Strong smoothing at low speed (kills micro-jitter)
+POINTER_SMOOTH_MAX = 0.65       # Responsive tracking at high speed
+POINTER_DEADZONE_PX = 4.0       # Ignore micro-movements smaller than this (pixels)
+POINTER_FAST_PX = 140.0         # Displacement (px) where smoothing reaches max
 
 # ==================== Monitor Window ====================
 MONITOR_WINDOW_WIDTH = 960      # Initial width (px) of the resizable camera window
