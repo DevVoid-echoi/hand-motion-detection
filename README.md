@@ -1,6 +1,6 @@
 # 🖐 Hand Motion Detection
 
-Control your computer with hand gestures through a webcam. **MediaPipe** detects 21 hand landmarks, which are redrawn as a skeleton image on a black background; a **CNN** (PyTorch) then classifies that image into one of 7 static gestures, swipes are detected from wrist motion, and each gesture maps to an action (play/pause, volume, mouse movement, slide navigation…).
+Control your computer with hand gestures through a webcam. **MediaPipe** detects 21 hand landmarks, which are redrawn as a skeleton image on a black background; a **CNN** (PyTorch) then classifies that image into one of 7 static gestures or `none` (not a gesture), swipes are detected from wrist motion, and each gesture maps to an action (play/pause, volume, mouse movement, slide navigation…).
 
 The project also includes a from-scratch re-implementation of the CNN in **pure NumPy** (forward + backward) to illustrate how the network works internally.
 
@@ -25,10 +25,15 @@ Using skeleton images instead of raw camera frames makes the model independent o
 | `peace`       | Screenshot (`Win+Shift+S`)        |
 | `point`       | Move cursor with index fingertip  |
 | `pinch`       | Left click                        |
+| `none`        | No action (hand is not a gesture) |
 | `swipe_left`  | Previous slide (← key)            |
 | `swipe_right` | Next slide (→ key)                |
 
 `swipe_left` / `swipe_right` are detected from wrist movement within 0.5s, not by the CNN: a single still image cannot show the direction of a swipe, so they are not CNN classes and need no training images.
+
+`none` is a CNN class trained on hands that are not one of the gestures (transitions, half-formed or relaxed hands). Without it, softmax always spreads probability over the real gestures, so an unfamiliar pose can still pass the confidence threshold. Collect it like any other gesture; it comes last in data collection.
+
+`fist`, `open_palm`, `peace` and `pinch` fire once per hold, after the pose has been held for 0.5s (`ONE_SHOT_HOLD_SECONDS`), so a swipe made with an open palm is not taken as mute first. Lower or change your hand to fire the same gesture again.
 
 ## Project structure
 
@@ -109,7 +114,7 @@ Input 3×64×64
 ├─ Conv3×3(64)  → BatchNorm → ReLU → MaxPool2   → 64×16×16
 ├─ Conv3×3(128) → BatchNorm → ReLU → MaxPool2   → 128×8×8
 └─ Flatten → FC 512 → ReLU → Dropout(0.5)
-           → FC 128 → ReLU → Dropout(0.3) → FC 7
+           → FC 128 → ReLU → Dropout(0.3) → FC 8 (7 gestures + none)
 ```
 
 About 4.36 million parameters. All hyperparameters live in [hand_gesture/config.py](hand_gesture/config.py).

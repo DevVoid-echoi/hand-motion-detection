@@ -3,13 +3,16 @@ gesture_controller.py - Map hand gestures to computer control actions
 """
 import time
 import pyautogui
-from .config import COOLDOWN_SECONDS, GESTURE_STABLE_FRAMES
+from .config import COOLDOWN_SECONDS, GESTURE_STABLE_FRAMES, ONE_SHOT_HOLD_SECONDS
 
 # Keep pyautogui failsafe on (move the mouse to a screen corner to abort).
 # Gesture-driven cursor moves are kept 1px away from the edges (see _move_cursor)
 # so they never trigger it by themselves.
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0  # Set to 0 to remove the default 50ms delay entirely
+
+# Gestures that fire once per hold; the hand must change pose before they fire again
+ONE_SHOT_GESTURES = ("fist", "open_palm", "peace", "pinch")
 
 
 class GestureController:
@@ -30,6 +33,8 @@ class GestureController:
     def __init__(self):
         self._last_action_time = {}  # gesture → last_executed_time
         self.last_gesture = None     # Current stable gesture, for edge-triggering
+        self._stable_since = 0.0     # When last_gesture became the stable gesture
+        self._fired = False          # Whether last_gesture's one-shot action already ran
         # Debounce: a new gesture (or no gesture) must last GESTURE_STABLE_FRAMES
         # frames in a row before it replaces last_gesture
         self._candidate = None
@@ -95,9 +100,14 @@ class GestureController:
         Returns:
             Description of the action performed, or None if on cooldown
         """
+        now = time.time()
+
         # Swipes are one-frame motion events from the predictor: act on them
-        # right away (cooldown still applies) and leave the stable state alone
+        # right away (cooldown still applies). The swipe was made with the
+        # current pose, so mark that pose as used: keeping the palm up after
+        # a swipe must not mute.
         if gesture in ("swipe_left", "swipe_right"):
+            self._fired = True
             if self._is_cooldown(gesture):
                 return None
             return self._run_action(gesture, extra_data)
@@ -113,25 +123,33 @@ class GestureController:
         if self._candidate_frames < GESTURE_STABLE_FRAMES:
             gesture = self.last_gesture   # Not stable yet: keep the current state
 
-        # Hand lost or no gesture (stable) -> reset state
+        # A new stable gesture (or no gesture) starts a new hold
+        if gesture != self.last_gesture:
+            self.last_gesture = gesture
+            self._stable_since = now
+            self._fired = False
+
+        # Hand lost or no gesture (stable)
         if not gesture:
-            self.last_gesture = None
             return None
 
-        # Gestures that fire only once until the hand is lowered
-        one_shot_gestures = ["fist", "open_palm", "peace", "pinch"]
+        if gesture in ONE_SHOT_GESTURES:
+            if self._fired:
+                return None  # Already ran during this hold
+            # Wait until the pose has been held long enough that it is not the
+            # start of a swipe (swipe detection needs up to SWIPE_TIME_WINDOW)
+            if now - self._stable_since < ONE_SHOT_HOLD_SECONDS:
+                return None
+            # On cooldown: not marked as fired, so it runs as soon as the
+            # cooldown ends if the pose is still held
+            if self._is_cooldown(gesture):
+                return None
+            self._fired = True
+            return self._run_action(gesture, extra_data)
 
-        # If this is a one-shot gesture and IDENTICAL to the previous frame's gesture -> skip
-        if gesture in one_shot_gestures and gesture == self.last_gesture:
-            return None
-
-        # Update the current gesture state
-        self.last_gesture = gesture
-
-        # Check cooldown (debounce against jitter)
+        # Continuous gestures (point, thumbs_up, thumbs_down) repeat while held
         if self._is_cooldown(gesture):
             return None
-
         return self._run_action(gesture, extra_data)
 
     def _run_action(self, gesture, extra_data=None):
