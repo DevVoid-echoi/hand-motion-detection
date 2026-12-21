@@ -4,14 +4,18 @@ landmarks.py - MediaPipe utilities shared by data collection and prediction
 IMPORTANT: collect_data.py and predict.py must use the same functions so that
 training images and prediction images have the same visual features.
 """
+import math
 import cv2
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from .config import HAND_LANDMARKER_PATH
 
-# Indices of WRIST and INDEX_FINGER_TIP in MediaPipe Hands
+# Landmark indices in MediaPipe Hands
 WRIST_IDX = 0
+THUMB_TIP_IDX = 4
+INDEX_FINGER_MCP_IDX = 5
 INDEX_FINGER_TIP_IDX = 8
+MIDDLE_FINGER_MCP_IDX = 9
 
 # Distinct color for each finger (BGR format)
 FINGER_COLORS = {
@@ -49,7 +53,7 @@ def create_hand_landmarker():
         base_options=base_options,
         running_mode=vision.RunningMode.IMAGE,
         num_hands=1,
-        min_hand_detection_confidence=0.7,
+        min_hand_detection_confidence=0.5,
         min_tracking_confidence=0.5,
     )
     return vision.HandLandmarker.create_from_options(options)
@@ -115,3 +119,38 @@ def crop_hand(frame, landmarks, padding=40, size=None):
     if size is not None:
         hand_crop = cv2.resize(hand_crop, (size, size))
     return hand_crop
+
+
+def get_pinch_metrics(landmarks, frame_w, frame_h):
+    """
+    Compute scale-invariant geometric metrics for pinch detection.
+
+    Returns:
+        (pinch_ratio, index_extended_enough)
+        - pinch_ratio: pixel distance between thumb tip (4) and index tip (8)
+          divided by palm length between wrist (0) and middle MCP (9).
+        - index_extended_enough: True when index tip is not curled deep into the palm
+          (helps distinguish a real pinch from a tight fist).
+    """
+    def _px(idx):
+        lm = landmarks[idx]
+        return lm.x * frame_w, lm.y * frame_h
+
+    wrist = _px(WRIST_IDX)
+    thumb_tip = _px(THUMB_TIP_IDX)
+    index_mcp = _px(INDEX_FINGER_MCP_IDX)
+    index_tip = _px(INDEX_FINGER_TIP_IDX)
+    middle_mcp = _px(MIDDLE_FINGER_MCP_IDX)
+
+    palm_size = math.hypot(middle_mcp[0] - wrist[0], middle_mcp[1] - wrist[1])
+    if palm_size < 1.0:
+        return 1.0, False
+
+    pinch_dist = math.hypot(thumb_tip[0] - index_tip[0], thumb_tip[1] - index_tip[1])
+    pinch_ratio = pinch_dist / palm_size
+
+    tip_to_wrist = math.hypot(index_tip[0] - wrist[0], index_tip[1] - wrist[1])
+    mcp_to_wrist = math.hypot(index_mcp[0] - wrist[0], index_mcp[1] - wrist[1])
+    index_extended_enough = tip_to_wrist >= mcp_to_wrist * 0.9
+
+    return pinch_ratio, index_extended_enough

@@ -7,7 +7,10 @@ import cv2
 import time
 import numpy as np
 import mediapipe as mp
-from .config import DATASET_DIR, GESTURES, NONE_GESTURE, CAMERA_INDEX, COLLECT_NUM_SAMPLES, IMG_SIZE
+from .config import (
+    DATASET_DIR, GESTURES, NONE_GESTURE, CAMERA_INDEX, COLLECT_NUM_SAMPLES,
+    IMG_SIZE, MONITOR_WINDOW_WIDTH
+)
 from .landmarks import create_hand_landmarker, draw_landmarks, crop_hand
 
 
@@ -67,6 +70,13 @@ def collect_gesture_data():
     if not cap.isOpened():
         print("✗ Could not open webcam!")
         return
+
+    window_name = "Collect Data - Hand Gesture"
+    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+    cam_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+    cam_h = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    win_h = int(MONITOR_WINDOW_WIDTH * (cam_h / cam_w)) if (cam_w > 0 and cam_h > 0) else int(MONITOR_WINDOW_WIDTH * 3 / 4)
+    cv2.resizeWindow(window_name, MONITOR_WINDOW_WIDTH, win_h)
 
     current_gesture_idx = 0
     total_count = 0     # All images for the current gesture (existing + new)
@@ -163,7 +173,7 @@ def collect_gesture_data():
                         auto_capture = False
                         break
 
-            cv2.imshow("Collect Data - Hand Gesture", frame)
+            cv2.imshow(window_name, frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key == ord('q'):

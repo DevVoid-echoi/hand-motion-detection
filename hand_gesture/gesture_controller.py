@@ -3,7 +3,12 @@ gesture_controller.py - Map hand gestures to computer control actions
 """
 import time
 import pyautogui
-from .config import COOLDOWN_SECONDS, GESTURE_STABLE_FRAMES, ONE_SHOT_HOLD_SECONDS
+from .config import (
+    COOLDOWN_SECONDS, GESTURE_STABLE_FRAMES, ONE_SHOT_HOLD_SECONDS,
+    PINCH_STABLE_FRAMES, PINCH_HOLD_SECONDS, PINCH_COOLDOWN_SECONDS,
+    SWIPE_COOLDOWN_SECONDS,
+    POINTER_X_MIN, POINTER_X_MAX, POINTER_Y_MIN, POINTER_Y_MAX
+)
 
 # Keep pyautogui failsafe on (move the mouse to a screen corner to abort).
 # Gesture-driven cursor moves are kept 1px away from the edges (see _move_cursor)
@@ -45,14 +50,18 @@ class GestureController:
         # State for cursor smoothing (Exponential Moving Average)
         self.prev_x = 0
         self.prev_y = 0
-        self.smoothing_factor = 0.6  # Raised to 0.6 so the cursor responds faster and follows the hand more closely
+        self.smoothing_factor = 0.75  # Higher responsiveness while keeping jitter low
 
     def _init_volume_control(self):
-        """Initialize pycaw for Windows volume control."""
+        """Initialize pycaw for Windows volume control (safe in worker threads)."""
         try:
             from ctypes import cast, POINTER
+            import comtypes
             from comtypes import CLSCTX_ALL
             from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+
+            # Required when GestureController runs inside GUI's background thread
+            comtypes.CoInitialize()
 
             devices = AudioUtilities.GetSpeakers()
             if hasattr(devices, "EndpointVolume"):
@@ -79,14 +88,24 @@ class GestureController:
             return False
 
         now = time.time()
-        last_time = self._last_action_time.get(gesture, 0)
+        # Share one cooldown key across swipe_left and swipe_right so bringing
+        # your hand back to rest after swiping does not fire the opposite swipe.
+        key = "_swipe" if gesture in ("swipe_left", "swipe_right") else gesture
+        last_time = self._last_action_time.get(key, 0)
 
-        # Volume should repeat continuously but faster (0.3s instead of 1s)
-        cooldown_limit = 0.3 if gesture in ["thumbs_up", "thumbs_down"] else COOLDOWN_SECONDS
+        # Volume repeats faster (0.3s); pinch clicks (0.35s); swipes (0.8s)
+        if gesture in ["thumbs_up", "thumbs_down"]:
+            cooldown_limit = 0.3
+        elif gesture == "pinch":
+            cooldown_limit = PINCH_COOLDOWN_SECONDS
+        elif gesture in ("swipe_left", "swipe_right"):
+            cooldown_limit = SWIPE_COOLDOWN_SECONDS
+        else:
+            cooldown_limit = COOLDOWN_SECONDS
 
         if now - last_time < cooldown_limit:
             return True
-        self._last_action_time[gesture] = now
+        self._last_action_time[key] = now
         return False
 
     def execute(self, gesture, extra_data=None):
@@ -120,7 +139,17 @@ class GestureController:
         else:
             self._candidate = gesture
             self._candidate_frames = 1
-        if self._candidate_frames < GESTURE_STABLE_FRAMES:
+
+        required_frames = (
+            PINCH_STABLE_FRAMES
+            if (self._candidate == "pinch" or self.last_gesture == "pinch")
+            else GESTURE_STABLE_FRAMES
+        )
+        if self._candidate_frames < required_frames:
+            # While transitioning from point → pinch, freeze cursor immediately
+            # instead of letting the old 'point' state drag the cursor.
+            if self.last_gesture == "point" and self._candidate == "pinch":
+                return None
             gesture = self.last_gesture   # Not stable yet: keep the current state
 
         # A new stable gesture (or no gesture) starts a new hold
@@ -136,9 +165,10 @@ class GestureController:
         if gesture in ONE_SHOT_GESTURES:
             if self._fired:
                 return None  # Already ran during this hold
-            # Wait until the pose has been held long enough that it is not the
-            # start of a swipe (swipe detection needs up to SWIPE_TIME_WINDOW)
-            if now - self._stable_since < ONE_SHOT_HOLD_SECONDS:
+            # Pinch clicks nearly immediately; other one-shot poses wait until
+            # held long enough that they are not the start of a swipe.
+            hold_seconds = PINCH_HOLD_SECONDS if gesture == "pinch" else ONE_SHOT_HOLD_SECONDS
+            if now - self._stable_since < hold_seconds:
                 return None
             # On cooldown: not marked as fired, so it runs as soon as the
             # cooldown ends if the pose is still held
@@ -181,34 +211,42 @@ class GestureController:
     def _mute_unmute(self, _=None):
         """Mute/Unmute."""
         if self._volume_controller:
-            muted = self._volume_controller.GetMute()
-            self._volume_controller.SetMute(not muted, None)
-            return "🔇 Mute" if not muted else "🔊 Unmute"
-        else:
-            pyautogui.press("volumemute")
-            return "🔇 Toggle Mute"
+            try:
+                muted = self._volume_controller.GetMute()
+                self._volume_controller.SetMute(not muted, None)
+                return "🔇 Mute" if not muted else "🔊 Unmute"
+            except Exception:
+                self._init_volume_control()
+        pyautogui.press("volumemute")
+        return "🔇 Toggle Mute"
 
     def _volume_up(self, _=None):
-        """Increase volume by 5%."""
+        """Increase volume by 5% (and unmute if currently muted)."""
         if self._volume_controller:
-            current = self._volume_controller.GetMasterVolumeLevelScalar()
-            new_vol = min(1.0, current + 0.05)
-            self._volume_controller.SetMasterVolumeLevelScalar(new_vol, None)
-            return f"🔊 Volume: {new_vol:.0%}"
-        else:
-            pyautogui.press("volumeup")
-            return "🔊 Volume Up"
+            try:
+                if self._volume_controller.GetMute():
+                    self._volume_controller.SetMute(0, None)
+                current = self._volume_controller.GetMasterVolumeLevelScalar()
+                new_vol = min(1.0, current + 0.05)
+                self._volume_controller.SetMasterVolumeLevelScalar(new_vol, None)
+                return f"🔊 Volume: {new_vol:.0%}"
+            except Exception:
+                self._init_volume_control()
+        pyautogui.press("volumeup")
+        return "🔊 Volume Up"
 
     def _volume_down(self, _=None):
         """Decrease volume by 5%."""
         if self._volume_controller:
-            current = self._volume_controller.GetMasterVolumeLevelScalar()
-            new_vol = max(0.0, current - 0.05)
-            self._volume_controller.SetMasterVolumeLevelScalar(new_vol, None)
-            return f"🔉 Volume: {new_vol:.0%}"
-        else:
-            pyautogui.press("volumedown")
-            return "🔉 Volume Down"
+            try:
+                current = self._volume_controller.GetMasterVolumeLevelScalar()
+                new_vol = max(0.0, current - 0.05)
+                self._volume_controller.SetMasterVolumeLevelScalar(new_vol, None)
+                return f"🔉 Volume: {new_vol:.0%}"
+            except Exception:
+                self._init_volume_control()
+        pyautogui.press("volumedown")
+        return "🔉 Volume Down"
 
     def _screenshot(self, _=None):
         """Take a screenshot."""
@@ -216,19 +254,19 @@ class GestureController:
         return "📸 Screenshot"
 
     def _move_cursor(self, extra_data=None):
-        """Move the cursor to the index fingertip position (smoothed with EMA)."""
+        """Move the cursor to the hand anchor position (smoothed with EMA)."""
+        if extra_data and extra_data.get("freeze_cursor"):
+            return None
         if extra_data and "x" in extra_data and "y" in extra_data:
             screen_w, screen_h = pyautogui.size()
-            # Define an "Active Region" in the middle of the camera view.
-            # Drop a 20% margin on each side; the central 60% maps to the whole screen.
-            margin_x = 0.2
-            margin_y = 0.2
-            active_w = 1.0 - 2 * margin_x
-            active_h = 1.0 - 2 * margin_y
+            # Map the ergonomic Pointer Safe Zone inside the camera view to the full screen.
+            # Positioned lower (POINTER_Y_MIN..POINTER_Y_MAX) so you don't need to raise your arm high.
+            active_w = max(1e-6, POINTER_X_MAX - POINTER_X_MIN)
+            active_h = max(1e-6, POINTER_Y_MAX - POINTER_Y_MIN)
 
-            # Compute the hand's relative position within the active region
-            norm_x = (extra_data["x"] - margin_x) / active_w
-            norm_y = (extra_data["y"] - margin_y) / active_h
+            # Compute the hand's relative position within the safe zone
+            norm_x = (extra_data["x"] - POINTER_X_MIN) / active_w
+            norm_y = (extra_data["y"] - POINTER_Y_MIN) / active_h
 
             # Clamp to [0, 1] so the cursor doesn't fly past the screen edges
             norm_x = max(0.0, min(1.0, norm_x))

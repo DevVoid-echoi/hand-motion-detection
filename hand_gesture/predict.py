@@ -13,11 +13,13 @@ from .model import load_model
 from .dataset import get_inference_transform
 from .config import (
     MODEL_SAVE_PATH, GESTURES, NONE_GESTURE, CAMERA_INDEX, CONFIDENCE_THRESHOLD, IMG_SIZE,
-    SWIPE_DISTANCE_THRESHOLD, SWIPE_TIME_WINDOW
+    SWIPE_MIN_RATIO, SWIPE_MIN_FRAMES, SWIPE_TIME_WINDOW,
+    PINCH_CLOSE_RATIO, PINCH_RELEASE_RATIO, PINCH_FREEZE_RATIO,
+    MONITOR_WINDOW_WIDTH
 )
 from .landmarks import (
-    create_hand_landmarker, draw_landmarks, crop_hand,
-    WRIST_IDX, INDEX_FINGER_TIP_IDX
+    create_hand_landmarker, draw_landmarks, crop_hand, get_pinch_metrics,
+    WRIST_IDX, INDEX_FINGER_MCP_IDX, MIDDLE_FINGER_MCP_IDX
 )
 
 
@@ -36,39 +38,44 @@ class HandGesturePredictor:
         self.hand_landmarker = create_hand_landmarker()
 
         # Swipe tracking
-        self._wrist_history = []  # list of (x, timestamp)
+        self._wrist_history = []  # list of (norm_x, norm_y, timestamp)
+        self._pointer_frames = 0  # consecutive frames in point/pinch (suppresses swipe only when stable)
+        # Hysteresis state for geometric pinch detection
+        self._pinch_active = False
 
         print(f"✓ Model loaded on {self.device}")
 
-    def _detect_swipe(self, landmarks, frame_width):
+    def _detect_swipe(self, landmarks):
         """
-        Detect left/right swipes from the wrist position over time.
+        Detect left/right swipes from palm center motion over a sliding time window.
+        Uses normalized coordinates so it behaves identically on any camera resolution,
+        and requires horizontal dominance so vertical motion does not trigger a swipe.
 
         Returns:
             "swipe_left", "swipe_right", or None
         """
         wrist = landmarks[WRIST_IDX]
-        current_x = wrist.x * frame_width
+        mid_mcp = landmarks[MIDDLE_FINGER_MCP_IDX]
+        current_x = 0.5 * (wrist.x + mid_mcp.x)
+        current_y = 0.5 * (wrist.y + mid_mcp.y)
         current_time = time.time()
 
-        self._wrist_history.append((current_x, current_time))
+        self._wrist_history.append((current_x, current_y, current_time))
 
-        # Drop old history
+        # Drop old history outside the time window
         self._wrist_history = [
-            (x, t) for x, t in self._wrist_history
+            (x, y, t) for x, y, t in self._wrist_history
             if current_time - t <= SWIPE_TIME_WINDOW
         ]
 
-        if len(self._wrist_history) >= 5:
-            start_x = self._wrist_history[0][0]
+        if len(self._wrist_history) >= SWIPE_MIN_FRAMES:
+            start_x, start_y, _ = self._wrist_history[0]
             delta_x = current_x - start_x
+            delta_y = current_y - start_y
 
-            if abs(delta_x) >= SWIPE_DISTANCE_THRESHOLD:
+            if abs(delta_x) >= SWIPE_MIN_RATIO and abs(delta_x) > abs(delta_y) * 1.4:
                 self._wrist_history.clear()
-                if delta_x > 0:
-                    return "swipe_right"
-                else:
-                    return "swipe_left"
+                return "swipe_right" if delta_x > 0 else "swipe_left"
 
         return None
 
@@ -124,22 +131,61 @@ class HandGesturePredictor:
                 # Draw landmarks
                 draw_landmarks(frame, landmarks)
 
-                # Extract index fingertip coordinates
-                index_tip = landmarks[INDEX_FINGER_TIP_IDX]
-                extra_data = {"x": index_tip.x, "y": index_tip.y}
+                # Track cursor with index MCP (base knuckle) instead of fingertip so
+                # bending the index finger down to pinch does not drag the cursor down.
+                frame_h, frame_w = frame.shape[:2]
+                pinch_ratio, index_extended = get_pinch_metrics(landmarks, frame_w, frame_h)
+                cursor_anchor = landmarks[INDEX_FINGER_MCP_IDX]
+                extra_data = {
+                    "x": cursor_anchor.x,
+                    "y": cursor_anchor.y,
+                    "freeze_cursor": pinch_ratio < PINCH_FREEZE_RATIO,
+                }
 
                 gesture_name, confidence = self._classify(frame, landmarks)
-                if gesture_name == "point":
-                    self._wrist_history.clear()
-                    break
 
-                swipe = self._detect_swipe(landmarks, frame.shape[1])
+                # Hybrid pinch detection: combine CNN prediction with scale-invariant
+                # thumb-index distance (with hysteresis) for responsive clicking,
+                # while avoiding false triggers on clear non-pointer poses like fist/peace.
+                non_pointer_pose = gesture_name in (
+                    "fist", "thumbs_up", "thumbs_down", "open_palm", "peace"
+                )
+                if non_pointer_pose:
+                    self._pinch_active = False
+                elif self._pinch_active:
+                    if pinch_ratio < PINCH_RELEASE_RATIO or gesture_name == "pinch":
+                        gesture_name = "pinch"
+                        confidence = max(confidence, 0.95)
+                    else:
+                        self._pinch_active = False
+                else:
+                    if gesture_name == "pinch" or (
+                        pinch_ratio <= PINCH_CLOSE_RATIO and index_extended
+                    ):
+                        self._pinch_active = True
+                        gesture_name = "pinch"
+                        confidence = max(confidence, 0.95)
+
+                if gesture_name in ("point", "pinch"):
+                    self._pointer_frames += 1
+                    # Only clear swipe history once stably pointing/pinching (2+ frames)
+                    # so a 1-frame CNN flicker during a fast swipe never breaks swipe detection.
+                    if self._pointer_frames >= 2:
+                        self._wrist_history.clear()
+                        break
+                else:
+                    self._pointer_frames = 0
+
+                swipe = self._detect_swipe(landmarks)
                 if swipe:
                     gesture_name = swipe
                     confidence = 1.0
                     break
         else:
-            self._wrist_history.clear()
+            # Do not wipe _wrist_history on a 1-frame motion-blur drop; old entries
+            # naturally expire via SWIPE_TIME_WINDOW.
+            self._pointer_frames = 0
+            self._pinch_active = False
 
         # Draw the result on the frame
         if gesture_name:
@@ -158,6 +204,18 @@ class HandGesturePredictor:
         self.hand_landmarker.close()
 
 
+def _setup_monitor_window(window_name, cap):
+    """Create a large, resizable OpenCV monitor window preserving camera aspect ratio."""
+    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+    cam_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+    cam_h = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    if cam_w > 0 and cam_h > 0:
+        win_h = int(MONITOR_WINDOW_WIDTH * (cam_h / cam_w))
+    else:
+        win_h = int(MONITOR_WINDOW_WIDTH * 3 / 4)
+    cv2.resizeWindow(window_name, MONITOR_WINDOW_WIDTH, win_h)
+
+
 def run_prediction_demo():
     """Run the real-time recognition demo (prediction only, no control)."""
     predictor = HandGesturePredictor()
@@ -166,6 +224,9 @@ def run_prediction_demo():
     if not cap.isOpened():
         print("✗ Could not open webcam!")
         return
+
+    window_name = "Hand Gesture Prediction"
+    _setup_monitor_window(window_name, cap)
 
     print("\n  Gesture recognition demo - Press [Q] to quit\n")
 
@@ -180,7 +241,7 @@ def run_prediction_demo():
         if gesture:
             print(f"  → {gesture} ({confidence:.0%})")
 
-        cv2.imshow("Hand Gesture Prediction", annotated)
+        cv2.imshow(window_name, annotated)
         if cv2.waitKey(1) & 0xFF == ord('q'):
             break
 
@@ -209,6 +270,9 @@ def run_realtime_controller():
         print("✗ Could not open webcam!")
         return
 
+    window_name = "Hand Gesture Controller"
+    _setup_monitor_window(window_name, cap)
+
     print("\n  Controller running - Press [Q] to quit\n")
 
     while True:
@@ -230,7 +294,7 @@ def run_realtime_controller():
                 cv2.putText(annotated, overlay_text, (10, 80),
                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 0, 255), 2)
 
-        cv2.imshow("Hand Gesture Controller", annotated)
+        cv2.imshow(window_name, annotated)
         if cv2.waitKey(1) & 0xFF == ord('q'):
             break
 

@@ -64,10 +64,32 @@ CAMERA_INDEX = 0                # Camera index (0 = default webcam)
 CONFIDENCE_THRESHOLD = 0.6  # Minimum confidence required to execute an action
 COOLDOWN_SECONDS = 1.0      # Wait time between two executions of an action
 GESTURE_STABLE_FRAMES = 3   # Frames a gesture must last before it counts (filters CNN flicker)
-# fist / open_palm / peace / pinch fire only after being held this long, so a swipe
+# fist / open_palm / peace fire only after being held this long, so a swipe
 # made with that pose is detected first. Keep it >= SWIPE_TIME_WINDOW.
 ONE_SHOT_HOLD_SECONDS = 0.5
 
+# ==================== Pinch (Mouse Click) ====================
+PINCH_STABLE_FRAMES = 2         # Faster debounce for responsive clicking
+PINCH_HOLD_SECONDS = 0.05       # Nearly instant click (pinch does not conflict with swipes)
+PINCH_COOLDOWN_SECONDS = 0.35   # Shorter cooldown so consecutive clicks feel natural
+PINCH_CLOSE_RATIO = 0.36        # dist(thumb_tip, index_tip) / palm_size to enter pinch
+PINCH_RELEASE_RATIO = 0.50      # Hysteresis: open past this ratio to exit pinch
+PINCH_FREEZE_RATIO = 0.55       # Freeze cursor movement while fingers close to pinch
+
 # ==================== Swipe Detection ====================
-SWIPE_DISTANCE_THRESHOLD = 80   # Minimum pixels to count as a swipe
+SWIPE_MIN_RATIO = 0.14          # Minimum horizontal travel as fraction of frame width
+SWIPE_MIN_FRAMES = 3            # Minimum frames needed (fast swipes at 15-20 FPS have 3-5 frames)
 SWIPE_TIME_WINDOW = 0.5         # Seconds - maximum time to complete a swipe
+SWIPE_COOLDOWN_SECONDS = 0.8    # Shared cooldown across left/right so hand return doesn't undo swipe
+
+# ==================== Pointer Mapping ====================
+# Compact, lower-center normalized region mapped to the full screen [0..1].
+# Higher sensitivity: small hand movements reach all 4 screen corners while
+# keeping the entire hand (including the pointing fingertip) inside the frame.
+POINTER_X_MIN = 0.28
+POINTER_X_MAX = 0.72
+POINTER_Y_MIN = 0.48
+POINTER_Y_MAX = 0.80
+
+# ==================== Monitor Window ====================
+MONITOR_WINDOW_WIDTH = 960      # Initial width (px) of the resizable camera window
